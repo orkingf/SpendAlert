@@ -1,0 +1,7 @@
+packages:
+  - backend
+  - web
+
+allowBuilds:
+  core-js-pure: true
+  esbuild: true

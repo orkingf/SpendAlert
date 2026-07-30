@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">消费提醒</string>
+    <string name="notification_listener_label">消费通知监听</string>
+</resources>

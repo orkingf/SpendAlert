@@ -1,0 +1,24 @@
+{
+  "envId": "replace-with-your-shanghai-environment-id",
+  "functionRoot": ".",
+  "functions": [
+    {
+      "name": "consume-viewer-api",
+      "dir": "./backend",
+      "runtime": "Nodejs20.19",
+      "handler": "dist/index.main",
+      "timeout": 15,
+      "memorySize": 256,
+      "installDependency": true
+    },
+    {
+      "name": "consume-device-api",
+      "dir": "./backend",
+      "runtime": "Nodejs20.19",
+      "handler": "dist/index.main",
+      "timeout": 15,
+      "memorySize": 256,
+      "installDependency": true
+    }
+  ]
+}

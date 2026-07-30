@@ -1,0 +1,312 @@
+openapi: 3.1.0
+info:
+  title: Consume Reminder API
+  version: 1.0.0
+  description: |
+    Private A/B expense-notification sharing API. Device endpoints use ECDSA
+    request signatures. Viewer endpoints use a CloudBase access token.
+servers:
+  - url: https://{host}/{gateway}/api/v1
+    variables:
+      host:
+        default: example.ap-shanghai.app.tcloudbase.com
+      gateway:
+        default: viewer-api
+tags:
+  - name: Pairing
+  - name: Device
+  - name: Viewer
+paths:
+  /pairing-codes:
+    post:
+      tags: [Pairing]
+      security: [{ viewerToken: [] }]
+      operationId: createPairingCode
+      responses:
+        "201":
+          description: Single-use code valid for ten minutes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expires_at]
+                properties:
+                  code: { type: string, pattern: '^\d{8}$' }
+                  expires_at: { type: string, format: date-time }
+  /devices/pair:
+    post:
+      tags: [Pairing]
+      operationId: pairDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PairDeviceRequest' }
+      responses:
+        "201":
+          description: Device paired.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device_id, server_time]
+                properties:
+                  device_id: { type: string, format: uuid }
+                  server_time: { type: string, format: date-time }
+  /payment-events:batch:
+    post:
+      tags: [Device]
+      security: [{ deviceSignature: [] }]
+      operationId: uploadPaymentEvents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { $ref: '#/components/schemas/PaymentEventUpload' }
+      responses:
+        "200":
+          description: Idempotent upload result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted, duplicates]
+                properties:
+                  accepted:
+                    type: array
+                    items: { type: string, format: uuid }
+                  duplicates:
+                    type: array
+                    items: { type: string, format: uuid }
+  /device-heartbeats:
+    post:
+      tags: [Device]
+      security: [{ deviceSignature: [] }]
+      operationId: heartbeat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Heartbeat' }
+      responses:
+        "204": { description: Heartbeat accepted. }
+  /payment-events:
+    get:
+      tags: [Viewer]
+      security: [{ viewerToken: [] }]
+      operationId: listPaymentEvents
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: platform, in: query, schema: { $ref: '#/components/schemas/Platform' } }
+        - { name: event_type, in: query, schema: { $ref: '#/components/schemas/EventType' } }
+        - { name: review_status, in: query, schema: { $ref: '#/components/schemas/ReviewStatus' } }
+        - { name: device_id, in: query, schema: { type: string, format: uuid } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+      responses:
+        "200":
+          description: Cursor-paginated events.
+  /payment-events/{event_id}:
+    parameters:
+      - { name: event_id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Viewer]
+      security: [{ viewerToken: [] }]
+      operationId: revisePaymentEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentEventPatch' }
+      responses:
+        "200": { description: Revised event. }
+    delete:
+      tags: [Viewer]
+      security: [{ viewerToken: [] }]
+      operationId: deletePaymentEvent
+      responses:
+        "204": { description: Deleted with an immutable audit revision. }
+  /payment-events/{event_id}/revisions:
+    parameters:
+      - { name: event_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Viewer]
+      security: [{ viewerToken: [] }]
+      operationId: listPaymentEventRevisions
+      responses:
+        "200":
+          description: Immutable audit revisions in reverse chronological order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/EventRevision' }
+  /summary:
+    get:
+      tags: [Viewer]
+      security: [{ viewerToken: [] }]
+      operationId: getSummary
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        "200": { description: Integer-fen totals by event type. }
+  /devices:
+    get:
+      tags: [Viewer]
+      security: [{ viewerToken: [] }]
+      operationId: listDevices
+      responses:
+        "200": { description: Paired devices and synchronization health. }
+  /devices/{device_id}:
+    parameters:
+      - { name: device_id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Viewer]
+      security: [{ viewerToken: [] }]
+      operationId: renameDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 40 }
+      responses:
+        "200": { description: Updated device. }
+  /devices/{device_id}/revoke:
+    post:
+      tags: [Viewer]
+      security: [{ viewerToken: [] }]
+      operationId: revokeDevice
+      responses:
+        "204": { description: Device revoked. }
+components:
+  securitySchemes:
+    viewerToken:
+      type: http
+      scheme: bearer
+      bearerFormat: CloudBase access token
+    deviceSignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: |
+        Also requires X-Device-Id, X-Timestamp, X-Nonce and X-Body-SHA256.
+        Canonical string is METHOD + "\n" + PATH + "\n" + TIMESTAMP + "\n" +
+        NONCE + "\n" + BODY_SHA256. Signature is base64 DER ECDSA P-256/SHA-256.
+  schemas:
+    Platform:
+      type: string
+      enum: [alipay, wechat]
+    EventType:
+      type: string
+      enum: [payment, refund, income]
+    Confidence:
+      type: string
+      enum: [high, medium, low]
+    ReviewStatus:
+      type: string
+      enum: [unreviewed, confirmed, ignored]
+    PairDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [pairing_code, device_name, public_key_pem, app_version, parser_version]
+      properties:
+        pairing_code: { type: string, pattern: '^\d{8}$' }
+        device_name: { type: string, minLength: 1, maxLength: 40 }
+        public_key_pem: { type: string, maxLength: 1024 }
+        app_version: { type: string, maxLength: 24 }
+        parser_version: { type: string, maxLength: 24 }
+    PaymentEventUpload:
+      type: object
+      additionalProperties: false
+      required:
+        - event_id
+        - platform
+        - event_type
+        - amount_fen
+        - currency
+        - occurred_at
+        - confidence
+        - parser_version
+        - content_digest
+        - source_key_digest
+      properties:
+        event_id: { type: string, format: uuid }
+        platform: { $ref: '#/components/schemas/Platform' }
+        event_type: { $ref: '#/components/schemas/EventType' }
+        amount_fen: { type: integer, minimum: 1, maximum: 999999999999 }
+        currency: { type: string, const: CNY }
+        merchant:
+          type: [string, "null"]
+          maxLength: 80
+          description: Must be null when confidence is low.
+        occurred_at: { type: string, format: date-time }
+        confidence: { $ref: '#/components/schemas/Confidence' }
+        parser_version: { type: string, maxLength: 24 }
+        content_digest: { type: string, pattern: '^[A-Za-z0-9_-]{32,64}$' }
+        source_key_digest: { type: string, pattern: '^[A-Za-z0-9_-]{32,64}$' }
+    Heartbeat:
+      type: object
+      additionalProperties: false
+      required: [pending_count, listener_enabled, sync_paused, app_version, parser_version]
+      properties:
+        pending_count: { type: integer, minimum: 0 }
+        listener_enabled: { type: boolean }
+        sync_paused: { type: boolean }
+        app_version: { type: string, maxLength: 24 }
+        parser_version: { type: string, maxLength: 24 }
+        last_error_code: { type: [string, "null"], maxLength: 40 }
+        last_capture_at: { type: [string, "null"], format: date-time }
+    PaymentEventPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        amount_fen: { type: integer, minimum: 1, maximum: 999999999999 }
+        merchant: { type: [string, "null"], maxLength: 80 }
+        event_type: { $ref: '#/components/schemas/EventType' }
+        review_status: { $ref: '#/components/schemas/ReviewStatus' }
+    EventFields:
+      type: object
+      additionalProperties: false
+      required: [eventType, amountFen, merchant]
+      properties:
+        eventType: { $ref: '#/components/schemas/EventType' }
+        amountFen: { type: integer, minimum: 1, maximum: 999999999999 }
+        merchant: { type: [string, "null"], maxLength: 80 }
+    EventRevision:
+      type: object
+      additionalProperties: false
+      required: [id, eventId, actorUid, changedAt, before, after]
+      properties:
+        id: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        actorUid: { type: string }
+        changedAt: { type: string, format: date-time }
+        before: { $ref: '#/components/schemas/RevisionSnapshot' }
+        after: { $ref: '#/components/schemas/RevisionSnapshot' }
+    RevisionSnapshot:
+      type: object
+      additionalProperties: false
+      required: [effective, reviewStatus, deletedAt]
+      properties:
+        effective: { $ref: '#/components/schemas/EventFields' }
+        reviewStatus: { $ref: '#/components/schemas/ReviewStatus' }
+        deletedAt: { type: [string, "null"], format: date-time }

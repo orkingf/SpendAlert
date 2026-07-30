@@ -1,0 +1,13 @@
+{
+  "name": "consume-reminder",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "build": "pnpm --filter @consume-reminder/backend build && pnpm --filter @consume-reminder/web build",
+    "test": "pnpm --filter @consume-reminder/backend test && pnpm --filter @consume-reminder/web test",
+    "typecheck": "pnpm --filter @consume-reminder/backend typecheck && pnpm --filter @consume-reminder/web typecheck",
+    "dev:web": "pnpm --filter @consume-reminder/web dev",
+    "dev:api": "pnpm --filter @consume-reminder/backend dev"
+  }
+}
